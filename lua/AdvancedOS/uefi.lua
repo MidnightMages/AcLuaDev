@@ -17,7 +17,7 @@ _ENV = {
     setReboot
 }
 ]]
-print("heartbeat")
+print("starting...")
 
 __UEFI = {}
 local SLEEP_TIME <const> = 3
