@@ -32,3 +32,4 @@ bin/
 /lua/**/.vscode/
 
 /config.json
+/packageOut

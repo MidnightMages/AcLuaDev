@@ -1,0 +1,42 @@
+# coreutils: 1.0.0
+/bin/cp.lua
+/bin/ls.lua
+/bin/lua.lua
+/bin/rm.lua
+/bin/sh.lua
+
+# nano: 1.0.0
+Description: An easy to use text editor.
+/bin/nano.lua
+
+# misc: 1.0.0
+/bin/pasteToFile.lua
+/bin/screenfetch.lua
+/bin/uefiMinify.lua
+
+# apm: 1.0.0
+Description: Advanced OS package manager, allows installing and updating packages containing programs or parts of the OS.
+Requirements: coreutils(1.0.0,)
+/bin/apm.lua
+UpdateIfUnchanged;/etc/apm/sources/main
+
+# advancedos: 1.0.0
+/boot.lua
+/lib/argparse.lua
+/lib/filesystem.lua
+/lib/inputHelper.lua
+/lib/kernel.lua
+/lib/process.lua
+/lib/redio.lua
+/lib/screenHelper.lua
+/lib/shell.lua
+/sys/drivers/filesystem.lua
+/sys/drivers/process.lua
+/sys/drivers/redio.lua
+/sys/kernel.lua
+/sys/stringhelpers.lua
+UpdateIfUnchanged;/root/.bongorc
+
+# ignored
+/etc/fstab
+/boot.cfg
