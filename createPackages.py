@@ -47,7 +47,7 @@ class PackageFile():
 
         # initted later
         self.contents:bytes = None 
-        self.contentsHashSha256:bytes = None # hash is purely for determining whether the file has changed
+        self.contentsHashSha256:str = None # hash is purely for determining whether the file has changed
 
     def __repr__(self):
         return f"[PackageFile: {self.path} {len(self.contents)} bytes]"
@@ -60,7 +60,7 @@ class PackageFile():
         return b''.join([self.fileUpdateType.to_bytes(), 
                          len(encodedPath).to_bytes(2, BYTE_ORDER), encodedPath,
                          len(encodedContents).to_bytes(4, BYTE_ORDER), encodedContents,                         
-                         self.contentsHashSha256,
+                         self.contentsHashSha256.encode("utf-8"),
                         ])
 
 class ParsedPackageSourceEntry():
@@ -118,7 +118,7 @@ class ParsedPackageSource():
                     assert os.path.isfile(actualPath), f"somehow this file didnt exist '{actualPath}', built from '{basePackagePath}' and '{pFile.path}'"
                     with open(actualPath, "rb") as f:
                         pFile.contents = f.read(-1)
-                        pFile.contentsHashSha256 = hashlib.sha256(pFile.contents).digest()
+                        pFile.contentsHashSha256 = hashlib.sha256(pFile.contents).hexdigest()
             
 
 class PackageToUpload():
@@ -147,8 +147,8 @@ class PackageToUpload():
         inner = ('s' if len(self.files) != 1 else "")
         return f"[PackageToUpload: {self.name}:{self.version}, {len(self.files)} file{inner}]"
 
-    def getPackageHash(self) -> bytes:
-        return hashlib.sha256(self.serialized())
+    def getPackageHash(self) -> str:
+        return hashlib.sha256(self.serialized()).hexdigest()
         #encodedName = self.name.encode("utf-8")
         #encodedVersionStr = self.version.encode("utf-8")
         #return hashlib.sha256(b''.join([encodedName, encodedVersionStr] + [f.contentsHashSha256 for f in self.files.sort(lambda x:x.path)])).digest()
@@ -174,7 +174,7 @@ class PackageToUpload():
             assert len(serialized) < 2**32
             rv = b''.join([rv, len(serialized).to_bytes(4, BYTE_ORDER), serialized])
         
-        return rv
+        return rv            
 
 
 packageSource = None
@@ -191,7 +191,7 @@ if packageSource.parsedPackages["ignored"] is not None:
             raise AssertionError(f"ignored file {ignoredFile} was not found in the source folder")
         filesToProcess.remove(ignoredFile)
 
-packagesToUpload:list[PackageToUpload] = []
+packagesToUpload:dict[str,PackageToUpload] = dict()
 # create all packages, remove processed files from filesToProcess
 for (packageName, packageEntry) in packageSource.parsedPackages.items():
     if packageName != "ignored":
@@ -204,32 +204,93 @@ for (packageName, packageEntry) in packageSource.parsedPackages.items():
             filesToProcess.remove(file.path)
             assert file.contents is not None # should be nonnull otherwise we somehow didnt read the file?
         
-        packagesToUpload.append(currPackage)
+        assert currPackage.name not in packagesToUpload
+        packagesToUpload[currPackage.name] = currPackage
 
 if len(filesToProcess) > 0:    
     raise AssertionError("There are leftover files that are neither ignored nor belong to any package: "+str(list([f for f in filesToProcess])))
 
-serializedPackages = dict([(f"{p.name}:{p.version}", p.serialized()) for p in packagesToUpload])
+serializedPackages = dict([(f"{p.name}:{p.version}", p.serialized()) for p in packagesToUpload.values()])
 
 # make http request to packages.ac.ghxx.dev/main/dev/packages.txt and make sure each package is either identical (content + version) or has its version number increased
 print("Obtaining existing package list to ensure lack of duplicates...")
 mainDevManifestResp = urlopen("https://packages.ac.ghxx.dev/main/dev/packages.txt")
 assert mainDevManifestResp.code == 200
-mainDevManifestRespContent = mainDevManifestResp.read()
+mainDevManifestRespLines: list[str] = mainDevManifestResp.read().decode("utf-8").splitlines()
 
 # TODO parse manifest, make sure we havent built a package with the same version but different contents
 class PackageListEntry:
-    def __init__(self,):
-        pass
+    def __init__(self, entries:dict):
+        self.Package = "???"
+        def getAndRemoveOrDefault(key:str, default:str=None):
+            if key not in entries:                
+                assert default is not None, f"missing required key '{key} in package '{self.Package}'"
+                return default.strip()
+            rv = entries[key].strip()
+            entries[key] = None
+            return rv
+        
+        self.Package = getAndRemoveOrDefault("Package")
+        self.PackageHash = getAndRemoveOrDefault("PackageHash")
+        self.Description = getAndRemoveOrDefault("Description", "")
 
-packageList:dict[str,PackageListEntry]
+packageList:dict[str,PackageListEntry] = dict()
+currentProperties:dict[str,str] = dict()
+def buildPackageListEntry():
+    assert "Package" in currentProperties
+    entry = PackageListEntry(dict(currentProperties))
+    assert entry.Package not in packageList
+    packageList[entry.Package] = entry
+    currentProperties.clear()
 
+
+for line in mainDevManifestRespLines:
+    if len(line.strip()) == 0:
+        continue
+
+    splitted = [s.strip() for s in line.split(":", 1)]
+    if splitted[0] == "Package" and "Package" in currentProperties:
+        buildPackageListEntry()
+    assert splitted[0] not in currentProperties
+    currentProperties[splitted[0]] = splitted[1]
+
+if "Package" in currentProperties:
+    buildPackageListEntry()
+
+def linqSingle(collection:list[any], filter):
+    rv = None
+    for entry in collection:
+        if filter(entry):
+            assert rv is None
+            rv = entry
+    
+    assert rv is not None
+    return rv
+
+def linqAny(collection:list[any], filter):
+    for entry in collection:
+        if filter(entry):
+            return True
+    return False
 
 # TODO remove all files from packagesToUpload that are identical to the ones already in the manifest, and probably clear the packageOut folder
+for (existingPackageNameAndVersion, existingPackage) in packageList.items():
+    splitted = [s.strip() for s in existingPackageNameAndVersion.split(":", 1)]
+    existingPackageName = splitted[0]
+    existingPackageVersion = splitted[1]
+    if existingPackageName in packagesToUpload: # no need to process packages that we arent modifying
+        newPackageVersion = packagesToUpload[existingPackageName]        
+        if newPackageVersion.version == existingPackageVersion: # if version is the same, the hash must be too, otherwise we forgot to bump the version
+            assert newPackageVersion.getPackageHash() == existingPackage.PackageHash, f"Package hash for package {existingPackageName} differs but version is already in use in the online dev package list. Did you forget to bump the version number?"
+            packagesToUpload[existingPackageName] = None # dont upload it                
+        else:
+            # TODO grab all the versions in packageList for the current package and make sure the new one is higher probably?
+            pass # upload it
+        
 
 print("Built packages are valid, writing output...")
-for toUpload in packagesToUpload:
-    with open(os.path.join(scriptPath, "packageOut", toUpload.name + ".acPkg"), "wb") as f:
+for _,toUpload in packagesToUpload.items():
+    with open(os.path.join(scriptPath, "packageOut", f"{toUpload.name}-{toUpload.version}.acpkg"), "wb") as f:
         f.write(toUpload.serialized())
         f.flush()
 

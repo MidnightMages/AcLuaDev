@@ -1,4 +1,5 @@
 # coreutils: 1.0.0
+Description: Commonly used binaries.
 /bin/cp.lua
 /bin/ls.lua
 /bin/lua.lua
