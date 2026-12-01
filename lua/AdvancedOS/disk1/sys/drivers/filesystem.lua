@@ -162,6 +162,12 @@ function fs:copyRecursive(srcPath, destPath, blacklistOrNil, verboseOrNil)
     end
 end
 
+function fs:open(filePath, modeOrRead)
+    modeOrRead = modeOrRead or "r"    
+    local drive, drivePath = findDriveAndDrivePath(filePath)
+    return drive:open(drivePath, modeOrRead)
+end
+
 function fs:init(bootDrive)
     assert(bootDrive)
     fs:addMountPoint("/", bootDrive)
