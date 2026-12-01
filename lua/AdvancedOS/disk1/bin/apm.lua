@@ -8,8 +8,9 @@ local apmDataDir = "/etc/apm"
 ---@class ApmPackage
 ---@field name string
 ---@field version string
-local package = {}
 
+---@class LocalApmPackage : ApmPackage
+---@field installedAsDependency boolean -- indicates that this package was not installed because the user requested it but as a dependency
 
 local function parsePackageList(packageListText)
     local currentProperties = {}
@@ -23,10 +24,10 @@ local function parsePackageList(packageListText)
             local packageVersion = string.trim(nameAndVersion[2])
 
             ---@type ApmPackage
-            local newPackage = {
+            local newPackage = setmetatable({
                 name = packageName,
                 version = packageVersion,
-            }
+            }, {__index = currentProperties}) -- TODO maybe replace this with a non MT solution by defining the fields we actually need
             table.insert(builtPackages, newPackage)
 
             currentProperties = {}
@@ -52,11 +53,30 @@ local function parsePackageList(packageListText)
     return builtPackages
 end
 
-local function getAndParseOnlinePackageList()
-    local resp = internet:sendHttpRequest("https://packages.ac.ghxx.dev/main/dev/packages.txt", "GET")
-    assert(resp:getStatusCode()//100 == 2, "non 2xx status code when trying to grab package list :(")    
-    return parsePackageList(resp:getResponseBody())
+-- wraps a string and makes it look like a file handle so that we can use the int-string read helpers easily
+local function createVirtualFilehandle(backingString)
+    local nextCharPtr = 1
+    return {
+        read = function(wantedReadAmount)
+            wantedReadAmount = wantedReadAmount or -1
+            assert(nextCharPtr <= #backingString, "ran out of data and still called read :C")
+            local maxReadAmount = #backingString-nextCharPtr+1
+            local actualReadAmount = math.min(wantedReadAmount,maxReadAmount)
+            if wantedReadAmount == -1 then actualReadAmount = maxReadAmount end
+            local rv = string.sub(backingString, nextCharPtr, nextCharPtr+actualReadAmount)
+            nextCharPtr = nextCharPtr + actualReadAmount
+            return rv
+        end
+    }
 end
+
+local function sendHttpRequestAssertSuccess(...)
+    local resp = internet:sendHttpRequest(...)
+    assert(resp:getStatusCode()//100 == 2, "non 2xx status code when processing http request :(")
+    return resp:getResponseBody()
+end
+
+local function getAndParseOnlinePackageList() return parsePackageList(sendHttpRequestAssertSuccess("https://packages.ac.ghxx.dev/main/dev/packages.txt", "GET")) end
 
 local function getAndParseCurrentlyInstalledPackageList()
     if not fs:directoryExists(apmDataDir) then
@@ -76,6 +96,126 @@ end
 
 local currentlyInstalledPackages = getAndParseCurrentlyInstalledPackageList()
 
+local function readIntegerFromFileHandle(filehandle, byteCount)
+    local str = filehandle:read(byteCount)
+    assert(#str == byteCount)
+    local rv = 0
+    for i = 1, byteCount do
+        rv = rv * 256 + string.byte(str, -i) -- read in reverse as we need little endian, i.e process the largest byte first
+    end
+    return rv
+end
+
+local function readIntegerLengthStringFromFileHandle(filehandle, stringLengthByteCount)
+    local len = readIntegerFromFileHandle(filehandle, stringLengthByteCount)
+    local rv = filehandle:read(len)
+    assert(#rv == len, "not enough data left")
+    return rv
+end
+
+---@param wantedPackages string[]
+local function install(wantedPackages) -- like apt update + apt install
+    -- grab the online package list
+    -- to wantedPackages add all dependencies    
+    -- from this extract the packages that need to be newly installed (i.e the ones wanted, and not installed already, or with an unsatisfactory version)
+    ---@type ApmPackage[]
+    local actualPackagesToInstallOrUpdate = {}
+    ---@type string[]
+    local packagesToProcess = {table.unpack(wantedPackages)}    
+    while #packagesToProcess > 0 do
+        local toProcessNow = table.remove(packagesToProcess)
+        local latestAvailableVersion = nil
+        for _, pkg in ipairs(allAvailablePackages) do
+            if pkg.name == toProcessNow and pkg.IsLatestVersionInHere then
+                latestAvailableVersion = pkg
+                break
+            end
+        end
+        assert(latestAvailableVersion ~= nil, ("requested package %s was not found in any package source"):format(toProcessNow))
+        local locallyInstalledVersion = nil
+        for _, localPkg in ipairs(currentlyInstalledPackages) do
+            if localPkg.name == toProcessNow then
+                locallyInstalledVersion = localPkg
+                latestAvailableVersion["__apm_isUpgrade"] = true
+                break
+            end
+        end
+        if (latestAvailableVersion == nil) or (latestAvailableVersion.version ~= currentlyInstalledPackages) then -- if we need to install or update
+            -- TODO add all dependency packages to packagesToProcess and indicate that this package was installed as a dependency via installedAsDependency=true
+            table.insert(actualPackagesToInstallOrUpdate, latestAvailableVersion)
+        end
+    end
+
+    -- TODO maybe sort actualPackagesToInstallOrUpdate such that we install dependencies first
+
+    -- TODO download all the acpkg files that we need
+    local tempDownloadFolder = apmDataDir .. "/tempDownload"
+    if fs:directoryExists(tempDownloadFolder) then fs:delete(tempDownloadFolder) end
+    fs:makeDirectory(tempDownloadFolder)
+
+    local localFilenamesToInstall = {}
+    for _, pkg in ipairs(actualPackagesToInstallOrUpdate) do
+        local localFilename = ("%s-%s.acpkg"):format(pkg.name, pkg.version)
+        localFilenamesToInstall[pkg] = localFilename
+        local content = sendHttpRequestAssertSuccess(("https://packages.ac.ghxx.dev/main/dev/packages/%s"):format(localFilename))
+        -- TODO compute sha256 hash and make sure it matches pkg.PackageHash
+        fs:writeAllText(("%s/%s"):format(apmDataDir,localFilename))
+    end
+
+    -- for each package:
+    for _, toUpdateOrInstall in ipairs(actualPackagesToInstallOrUpdate) do
+        local isUpgrade = toUpdateOrInstall["__apm_isUpgrade"] == true
+        local srcFilename = localFilenamesToInstall[toUpdateOrInstall]
+        local f = fs:open(srcFilename, "r")
+        local pkg_nameStr = readIntegerLengthStringFromFileHandle(f, 2)
+        local pkg_versionStr = readIntegerLengthStringFromFileHandle(f, 2)
+        local pkg_requirementsStr = readIntegerLengthStringFromFileHandle(f, 2)
+        local pkg_descriptionStr = readIntegerLengthStringFromFileHandle(f, 2)
+        local pkg_fileCount = readIntegerFromFileHandle(f, 4)
+        local containedFiles = {}
+        -- open the acpkg file
+        for i = 1, pkg_fileCount do
+            local serializedFile = readIntegerLengthStringFromFileHandle(f, 4)
+            local fakeF = createVirtualFilehandle(serializedFile)
+            local fileUpdateType = readIntegerFromFileHandle(fakeF, 1)
+            local filePath = readIntegerLengthStringFromFileHandle(fakeF, 2)
+            local fileContents = readIntegerLengthStringFromFileHandle(fakeF, 4)
+            local fileHash = fakeF.read(-1)
+            -- TODO validate hash
+            
+            assert(containedFiles[filePath] == nil, "file '"..filePath.."' was defined twice in package")
+            containedFiles[filePath] = {
+                fileUpdateType = fileUpdateType,
+                fileContents = fileContents,
+            }
+        end
+
+
+        -- TODO if this is an upgrade, look at the old files and remove all regular files or UpdateIfUnchanged if they are unchanged. Throw an error if an unknown file-flag is used. Also remove all removed files.
+        
+        -- in any case, create all the files listed in the acpkg file and possibly in the future run the post-install lua script
+        for filePath, fileData in pairs(containedFiles) do
+            assert(string.sub(filePath,1,1) == "/", "path must start with a slash")
+
+            -- create parent folders if needed
+            local pathSegments = string.split(string.sub(filePath,2), "/")
+            local currFolderPath = ""
+            for i = 1, #pathSegments-1 do
+                currFolderPath = currFolderPath .. "/" .. pathSegments[i]
+                print("checking and maybe creating folder "..currFolderPath)
+                if not fs:directoryExists(currFolderPath) then fs:makeDirectory(currFolderPath) end
+            end
+
+            -- TODO handle FileUpdateType
+            -- write actual file
+            fs:writeAllText(filePath, fileData.fileContents)
+        end
+
+        -- TODO write metadata so we know which files we have installed for next time we upgrade this package
+        
+    end
+end
+
 local function update() -- like apt update + apt upgrade
     -- get the list of currently wanted packages that are already installed (excluding dependencies)
     -- grab the online package list
@@ -84,24 +224,24 @@ local function update() -- like apt update + apt upgrade
         -- get the current latest package version in the package list for the current package. If this version differs from what we have, add it to "ToUpdate"
 
     -- run install(ToUpdate), or maybe factor out a common body
-end
-
----comment
----@param wantedPackages string[]
-local function install(wantedPackages) -- like apt update + apt install
-    -- grab the online package list
-    -- get the list of currently wanted packages that are already installed (excluding dependencies)
-    -- to this list, add 'wantedPackages', then add the dependencies of all packages
-    -- from this extract the packages that need to be newly installed (i.e the ones wanted, and not installed already, or with an unsatisfactory version)
-
-    -- download all the acpkg files that we need
-    
-    -- during each operation ensure the dependencies are installed; so begin with the leaf nodes (dependencies), and work our way up to the requested packages, 
-    -- but still check each time to be sure.
-
-    -- for each package:
-        -- if this is an upgrade, remove all regular files or UpdateIfUnchanged if they are unchanged. Throw an error if an unknown file-flag is used.
-        -- if this is an upgrade or newly installed, create all the files listed in the acpkg file and possibly in the future run the post-install lua script
+    local toUpdate = {}
+    for _, installedPkg in ipairs(currentlyInstalledPackages) do
+        for _, availablePkg in ipairs(allAvailablePackages) do
+            ---@diagnostic disable-next-line: undefined-field
+            if availablePkg.IsLatestVersionInHere == "true" and availablePkg.name == installedPkg then
+                if availablePkg.version ~= installedPkg.version then
+                    table.insert(toUpdate, installedPkg.name)
+                end
+                break
+            end
+        end
+    end
+    if #toUpdate > 0 then
+        print(("Need to update %s package(s)."):format(#toUpdate))
+        install(toUpdate)
+    else
+        print("Already up-to-date.")
+    end
 end
 
 local function remove() -- like apt remove
