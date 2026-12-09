@@ -106,7 +106,12 @@ local function getAndParseCurrentlyInstalledPackageList()
     local installedPackagesListPath = apmDataDir.."/installed.txt"
     if not fs:fileExists(installedPackagesListPath) then fs:writeAllText(installedPackagesListPath, "") end
     local installedPackageContent = fs:readAllText(installedPackagesListPath)
-    return parsePackageList(installedPackageContent)
+    local rv = parsePackageList(installedPackageContent)
+    for _, pkg in ipairs(rv) do
+        pkg.installedFiles = string.split(pkg.installedFiles, ";")
+    end
+
+    return rv
 end
 
 ---@type LocalApmPackage[]
@@ -122,19 +127,23 @@ local function saveInstalledPackagesList()
     for _, pkg in ipairs(currentlyInstalledPackages) do
         local lines = {}
         for key, value in pairs(pkg) do
-            if key ~= "Package" then
+            if key ~= "Package" and key ~= "installedFiles" then
                 table.insert(lines, ("%s: %s"):format(key,value))
             end
         end
 
-        text = text .. (
+        if type(pkg.installedFiles) == "table" then
+            table.insert(lines, table.concat(pkg.installedFiles,";"))
+        end
+
+        text = text .. ((
             "Package: %s: %s\n"..
             "%s\n\n"
-        ):format(pkg.name, pkg.version, table.concat(lines, "\n"))
+        ):format(pkg.name, pkg.version, table.concat(lines, "\n")))
     end
 
     local installedPackagesListPath = apmDataDir.."/installed.txt"
-    fs:writeAllText(installedPackagesListPath, "")
+    fs:writeAllText(installedPackagesListPath, text)
 end
 
 local allAvailablePackages = getAndParseOnlinePackageList()
@@ -220,8 +229,12 @@ local function install(wantedPackages) -- like apt update + apt install
         fs:writeAllBytes(localFilename, content)
     end
 
+    if not next(actualPackagesToInstallOrUpdate) then
+        print("Nothing to do.")
+    end
     -- for each package:
     for _, toUpdateOrInstall in ipairs(actualPackagesToInstallOrUpdate) do
+        print(("Installing %s:%s"):format(toUpdateOrInstall.name, toUpdateOrInstall.version))
         local isUpgrade = toUpdateOrInstall["__apm_isUpgrade"] == true
         local srcFilename = localFilenamesToInstall[toUpdateOrInstall]
         local f = fs:open(srcFilename, "rb")
@@ -265,6 +278,7 @@ local function install(wantedPackages) -- like apt update + apt install
             for _, instFile in ipairs(installedPkg.installedFiles) do
                 local doRemove = containedFiles[instFile] == nil
                 if doRemove then
+                    print("deleting "..instFile)
                     fs:delete(instFile)
                 end
             end
@@ -320,7 +334,8 @@ local function install(wantedPackages) -- like apt update + apt install
             name = pkg_nameStr,
             version = pkg_versionStr,
             installedAsDependency = toUpdateOrInstall["__apm_installedAsDependency"],
-            installedFiles = installedFilePathsToRemember
+            installedFiles = installedFilePathsToRemember,
+            test = 123
         }
         currentlyInstalledPackages[indexToSet] = lpkg
     end
