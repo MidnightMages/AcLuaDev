@@ -1,0 +1,6 @@
+Package: misc: 1.0.0
+name: misc
+version: 1.0.0
+installedAsDependency: false
+installedFiles: /bin/pasteToFile.lua;/bin/screenfetch.lua;/bin/uefiMinify.lua
+

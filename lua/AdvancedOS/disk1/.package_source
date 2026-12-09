@@ -41,3 +41,4 @@ UpdateIfUnchanged;/root/.bongorc
 # ignored
 /etc/fstab
 /boot.cfg
+/etc/apm/installed.txt
