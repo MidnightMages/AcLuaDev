@@ -9,8 +9,18 @@ local apmDataDir = "/etc/apm"
 ---@field name string
 ---@field version string
 
+---@class LocalApmPackage_InstalledFile
+---@field path string
+
 ---@class LocalApmPackage : ApmPackage
 ---@field installedAsDependency boolean -- indicates that this package was not installed because the user requested it but as a dependency
+---@field installedFiles LocalApmPackage_InstalledFile[]
+
+local FILE_UPDATE_TYPE = {
+    UpdateAndRestoreAlways = 0, -- the default type
+    UpdateIfUnchanged = 1,
+    OnlyInstallInitially = 2,
+}
 
 local function parsePackageList(packageListText)
     local currentProperties = {}
@@ -24,10 +34,13 @@ local function parsePackageList(packageListText)
             local packageVersion = string.trim(nameAndVersion[2])
 
             ---@type ApmPackage
-            local newPackage = setmetatable({
+            local newPackage = {
                 name = packageName,
                 version = packageVersion,
-            }, {__index = currentProperties}) -- TODO maybe replace this with a non MT solution by defining the fields we actually need
+            }
+            for key, value in pairs(currentProperties) do -- copy extra keys
+                if key ~= "Package" then newPackage[key] = value end
+            end
             table.insert(builtPackages, newPackage)
 
             currentProperties = {}
@@ -89,12 +102,39 @@ local function getAndParseCurrentlyInstalledPackageList()
     return parsePackageList(installedPackageContent)
 end
 
+---@type LocalApmPackage[]
+local currentlyInstalledPackages = getAndParseCurrentlyInstalledPackageList()
+
+local function saveInstalledPackagesList()
+    if not fs:directoryExists(apmDataDir) then
+        fs:makeDirectory(apmDataDir)
+    end
+    
+    local text = ""
+
+    for _, pkg in ipairs(currentlyInstalledPackages) do
+        local lines = {}
+        for key, value in pairs(pkg) do
+            if key ~= "Package" then
+                table.insert(lines, ("%s: %s"):format(key,value))
+            end
+        end
+
+        text = text .. (
+            "Package: %s: %s\n"..
+            "%s\n\n"
+        ):format(pkg.name, pkg.version, table.concat(lines, "\n"))
+    end
+
+    local installedPackagesListPath = apmDataDir.."/installed.txt"
+    fs:writeAllText(installedPackagesListPath, "")
+end
+
 local allAvailablePackages = getAndParseOnlinePackageList()
 for _,pkg in ipairs(allAvailablePackages) do
     print(pkg.name ..": "..pkg.version)
 end
 
-local currentlyInstalledPackages = getAndParseCurrentlyInstalledPackageList()
 
 local function readIntegerFromFileHandle(filehandle, byteCount)
     local str = filehandle:read(byteCount)
@@ -121,9 +161,12 @@ local function install(wantedPackages) -- like apt update + apt install
     ---@type ApmPackage[]
     local actualPackagesToInstallOrUpdate = {}
     ---@type string[]
-    local packagesToProcess = {table.unpack(wantedPackages)}    
+    local packagesToProcess = {table.unpack(wantedPackages)}
+    local wantedPackages_lookup = {}
+    for _, value in ipairs(wantedPackages) do wantedPackages_lookup[value] = true end
     while #packagesToProcess > 0 do
         local toProcessNow = table.remove(packagesToProcess)
+        local metaInfo = {}
         local latestAvailableVersion = nil
         for _, pkg in ipairs(allAvailablePackages) do
             if pkg.name == toProcessNow and pkg.IsLatestVersionInHere then
@@ -136,19 +179,20 @@ local function install(wantedPackages) -- like apt update + apt install
         for _, localPkg in ipairs(currentlyInstalledPackages) do
             if localPkg.name == toProcessNow then
                 locallyInstalledVersion = localPkg
-                latestAvailableVersion["__apm_isUpgrade"] = true
+                metaInfo["__apm_isUpgrade"] = true
                 break
             end
         end
-        if (latestAvailableVersion == nil) or (latestAvailableVersion.version ~= currentlyInstalledPackages) then -- if we need to install or update
-            -- TODO add all dependency packages to packagesToProcess and indicate that this package was installed as a dependency via installedAsDependency=true
-            table.insert(actualPackagesToInstallOrUpdate, latestAvailableVersion)
+        metaInfo["__apm_installedAsDependency"] = not wantedPackages_lookup[toProcessNow]
+        if (locallyInstalledVersion == nil) or (latestAvailableVersion.version ~= locallyInstalledVersion.version) then -- if we need to install or update
+            -- add all dependency packages to packagesToProcess and indicate that this package was installed as a dependency via installedAsDependency=true
+            table.insert(actualPackagesToInstallOrUpdate, setmetatable(latestAvailableVersion, {__index=metaInfo}))
         end
     end
 
     -- TODO maybe sort actualPackagesToInstallOrUpdate such that we install dependencies first
 
-    -- TODO download all the acpkg files that we need
+    -- download all the acpkg files that we need
     local tempDownloadFolder = apmDataDir .. "/tempDownload"
     if fs:directoryExists(tempDownloadFolder) then fs:delete(tempDownloadFolder) end
     fs:makeDirectory(tempDownloadFolder)
@@ -168,6 +212,7 @@ local function install(wantedPackages) -- like apt update + apt install
         local srcFilename = localFilenamesToInstall[toUpdateOrInstall]
         local f = fs:open(srcFilename, "r")
         local pkg_nameStr = readIntegerLengthStringFromFileHandle(f, 2)
+        assert(pkg_nameStr == toUpdateOrInstall.name)
         local pkg_versionStr = readIntegerLengthStringFromFileHandle(f, 2)
         local pkg_requirementsStr = readIntegerLengthStringFromFileHandle(f, 2)
         local pkg_descriptionStr = readIntegerLengthStringFromFileHandle(f, 2)
@@ -191,29 +236,80 @@ local function install(wantedPackages) -- like apt update + apt install
         end
 
 
-        -- TODO if this is an upgrade, look at the old files and remove all regular files or UpdateIfUnchanged if they are unchanged. Throw an error if an unknown file-flag is used. Also remove all removed files.
+        -- if this is an upgrade, look at the old files and remove all removed files. 
+        if isUpgrade then
+            ---@type LocalApmPackage
+            local installedPkg = nil
+            for _, localPkg in ipairs(currentlyInstalledPackages) do
+                if localPkg.name == pkg_nameStr then
+                    installedPkg = localPkg
+                    break
+                end
+            end
+            assert(installedPkg, "couldnt find installed package??")
+            for _, instFile in ipairs(installedPkg.installedFiles) do
+                local doRemove = containedFiles[instFile] == nil
+                if doRemove then
+                    fs:delete(instFile)
+                end
+            end
+        end
         
+        local installedFilePathsToRemember = {}
         -- in any case, create all the files listed in the acpkg file and possibly in the future run the post-install lua script
         for filePath, fileData in pairs(containedFiles) do
             assert(string.sub(filePath,1,1) == "/", "path must start with a slash")
-
-            -- create parent folders if needed
-            local pathSegments = string.split(string.sub(filePath,2), "/")
-            local currFolderPath = ""
-            for i = 1, #pathSegments-1 do
-                currFolderPath = currFolderPath .. "/" .. pathSegments[i]
-                print("checking and maybe creating folder "..currFolderPath)
-                if not fs:directoryExists(currFolderPath) then fs:makeDirectory(currFolderPath) end
+            
+            -- handle FileUpdateType. Throw an error if an unknown file-flag is used.
+            local updateType = fileData.fileUpdateType
+            local writeNewFile = false
+            if updateType == FILE_UPDATE_TYPE.UpdateAndRestoreAlways then
+                writeNewFile = true
+            elseif updateType == FILE_UPDATE_TYPE.OnlyInstallInitially then
+                writeNewFile = not isUpgrade
+            elseif updateType == FILE_UPDATE_TYPE.UpdateIfUnchanged then
+                writeNewFile = true -- TODO check if the old file was modified by storing the hash and comparing it
+            else
+                error(("file update type with id %s is unhandled"):format(updateType))
             end
 
-            -- TODO handle FileUpdateType
-            -- write actual file
-            fs:writeAllText(filePath, fileData.fileContents)
+            if writeNewFile then
+                -- create parent folders if needed
+                local pathSegments = string.split(string.sub(filePath,2), "/")
+                local currFolderPath = ""
+                for i = 1, #pathSegments-1 do
+                    currFolderPath = currFolderPath .. "/" .. pathSegments[i]
+                    print("checking and maybe creating folder "..currFolderPath)
+                    if not fs:directoryExists(currFolderPath) then fs:makeDirectory(currFolderPath) end
+                end
+
+                -- write actual file
+                fs:writeAllText(filePath, fileData.fileContents)
+                table.insert(installedFilePathsToRemember, filePath)
+            end
         end
 
-        -- TODO write metadata so we know which files we have installed for next time we upgrade this package
-        
+        local indexToSet = #currentlyInstalledPackages + 1
+        for index, value in ipairs(currentlyInstalledPackages) do
+            if value.name == toUpdateOrInstall.name then
+                indexToSet = index
+                break
+            end
+        end
+        assert((indexToSet == nil) == (isUpgrade == false), ("is nil? %s, is upgrade? %s"):format(indexToSet, isUpgrade))
+
+        -- write metadata so we know which files we have installed for next time we upgrade this package
+        ---@type LocalApmPackage
+        local lpkg = {
+            name = pkg_nameStr,
+            version = pkg_versionStr,
+            installedAsDependency = toUpdateOrInstall["__apm_installedAsDependency"],
+            installedFiles = installedFilePathsToRemember
+        }
+        currentlyInstalledPackages[indexToSet] = lpkg
     end
+
+    saveInstalledPackagesList()
 end
 
 local function update() -- like apt update + apt upgrade
@@ -244,10 +340,52 @@ local function update() -- like apt update + apt upgrade
     end
 end
 
-local function remove() -- like apt remove
+---@param unwantedPackages string[]
+local function remove(unwantedPackages) -- like apt remove
     -- assert that it is installed
-    -- delete all files listed in the package info; probably also delete configuration files. Also delete modified files.    
+    for _, packageName in ipairs(unwantedPackages) do
+        ---@type LocalApmPackage
+        local instPkg = nil
+        local instPkgIdx = nil
+        for idx, value in ipairs(currentlyInstalledPackages) do
+            if value.name == packageName then instPkgIdx = idx; instPkg = value; break end
+        end
+        assert(instPkgIdx ~= nil, ("couldnt find package %s. seemingly it is not installed"):format(packageName))
+
+        
+        -- delete all files listed in the package info; probably also delete configuration files. Also delete modified files.  
+        for _, file in ipairs(instPkg.installedFiles) do 
+            -- TODO a package can have dependencies, we should probably uninstall dependencies that are no longer used
+            -- TODO what happens if a dependency is autoinstalled and then we call install() and install that dependency. We should mark it as installed regularly, even if the version is already correct.
+            -- Similarly, what happens if we uninstall it specifically but its still in use as a dependency
+            
+            fs:remove(file.path)
+
+            -- run up the directory tree and remove all empty directories
+            local dir = file.path
+            while true do
+                local splitted = string.split(dir,'/')
+                if #splitted < 2 then break end
+                dir = splitted[#splitted]
+                if dir ~= "/" then -- if not root
+                    if next(fs:list(dir)) == nil then -- if empty
+                        print(("Removing empty directory '%s'."):format(dir))
+                        fs.remove(dir) -- remove the empty directory
+                    end
+                end
+            end
+        end
+
+        -- remove it from the list of packages
+        table.remove(currentlyInstalledPackages, instPkgIdx)
+    end
+
+    -- save the new package list
+    saveInstalledPackagesList()
 end
 
 -- for the initial setup, tell apm which package versions are already installed on the system, and just install those ones again, while ignoring that the destination files already exist.
 -- though, cleaner would be to just generate the metadata and maybe omit some filehashes or some info thats not absolutely necessary
+
+
+install({"misc"})
