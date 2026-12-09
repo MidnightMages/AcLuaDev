@@ -282,7 +282,7 @@ for (existingPackageNameAndVersion, existingPackage) in packageList.items():
         newPackageVersion = packagesToUpload[existingPackageName]        
         if newPackageVersion.version == existingPackageVersion: # if version is the same, the hash must be too, otherwise we forgot to bump the version
             assert newPackageVersion.getPackageHash() == existingPackage.PackageHash, f"Package hash for package {existingPackageName} differs but version is already in use in the online dev package list. Did you forget to bump the version number?"
-            packagesToUpload[existingPackageName] = None # dont upload it                
+            del packagesToUpload[existingPackageName] # dont upload it                            
         else:
             # TODO grab all the versions in packageList for the current package and make sure the new one is higher probably?
             pass # upload it

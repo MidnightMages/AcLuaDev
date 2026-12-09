@@ -67,17 +67,19 @@ local function parsePackageList(packageListText)
 end
 
 -- wraps a string and makes it look like a file handle so that we can use the int-string read helpers easily
-local function createVirtualFilehandle(backingString)
-    local nextCharPtr = 1
+local function createVirtualFilehandle(backingArray)
+    local nextBytePtr = 1
     return {
-        read = function(wantedReadAmount)
+        read = function(self, wantedReadAmount)
             wantedReadAmount = wantedReadAmount or -1
-            assert(nextCharPtr <= #backingString, "ran out of data and still called read :C")
-            local maxReadAmount = #backingString-nextCharPtr+1
+            assert(type(wantedReadAmount)=="number", "expected wantedReadAmount to be number or nil")
+            assert(nextBytePtr <= #backingArray, "ran out of data and still called read :C")
+            local maxReadAmount = #backingArray-nextBytePtr+1
+            print("min:",tostring(wantedReadAmount), tostring(maxReadAmount))
             local actualReadAmount = math.min(wantedReadAmount,maxReadAmount)
             if wantedReadAmount == -1 then actualReadAmount = maxReadAmount end
-            local rv = string.sub(backingString, nextCharPtr, nextCharPtr+actualReadAmount)
-            nextCharPtr = nextCharPtr + actualReadAmount
+            local rv = table.move(backingArray,nextBytePtr, nextBytePtr+actualReadAmount-1, 1, {})
+            nextBytePtr = nextBytePtr + actualReadAmount
             return rv
         end
     }
@@ -87,6 +89,11 @@ local function sendHttpRequestAssertSuccess(...)
     local resp = internet:sendHttpRequest(...)
     assert(resp:getStatusCode()//100 == 2, "non 2xx status code when processing http request :(")
     return resp:getResponseBody()
+end
+local function sendHttpRequestAssertSuccessBinary(...)
+    local resp = internet:sendHttpRequest(...)
+    assert(resp:getStatusCode()//100 == 2, "non 2xx status code when processing http request :(")
+    return resp:getResponseBodyBytes()
 end
 
 local function getAndParseOnlinePackageList() return parsePackageList(sendHttpRequestAssertSuccess("https://packages.ac.ghxx.dev/main/dev/packages.txt", "GET")) end
@@ -137,20 +144,25 @@ end
 
 
 local function readIntegerFromFileHandle(filehandle, byteCount)
-    local str = filehandle:read(byteCount)
-    assert(#str == byteCount)
+    local byteTable = filehandle:read(byteCount)
+    assert(#byteTable == byteCount, ("actual: %s, expected: %s"):format(#byteTable, byteCount))
     local rv = 0
-    for i = 1, byteCount do
-        rv = rv * 256 + string.byte(str, -i) -- read in reverse as we need little endian, i.e process the largest byte first
+    for i = byteCount, 1, -1 do
+        rv = rv * 256 + byteTable[i] -- read in reverse as we need little endian
+        print(byteTable[i])
     end
     return rv
 end
 
-local function readIntegerLengthStringFromFileHandle(filehandle, stringLengthByteCount)
+local function readIntegerLengthByteArrayFromFileHandle(filehandle, stringLengthByteCount)
     local len = readIntegerFromFileHandle(filehandle, stringLengthByteCount)
     local rv = filehandle:read(len)
-    assert(#rv == len, "not enough data left")
+    assert(#rv == len, ("not enough data left %s vs. %s"):format(#rv, len))
     return rv
+end
+
+local function readIntegerLengthStringFromFileHandle(filehandle, stringLengthByteCount)
+    return string.char(table.unpack(readIntegerLengthByteArrayFromFileHandle(filehandle, stringLengthByteCount)))
 end
 
 ---@param wantedPackages string[]
@@ -199,20 +211,22 @@ local function install(wantedPackages) -- like apt update + apt install
 
     local localFilenamesToInstall = {}
     for _, pkg in ipairs(actualPackagesToInstallOrUpdate) do
-        local localFilename = ("%s-%s.acpkg"):format(pkg.name, pkg.version)
-        localFilenamesToInstall[pkg] = localFilename
-        local content = sendHttpRequestAssertSuccess(("https://packages.ac.ghxx.dev/main/dev/packages/%s"):format(localFilename))
+        local packageFilename = ("%s-%s.acpkg"):format(pkg.name, pkg.version)
+        local content = sendHttpRequestAssertSuccessBinary(("https://packages.ac.ghxx.dev/main/dev/packages/%s"):format(packageFilename))
         -- TODO compute sha256 hash and make sure it matches pkg.PackageHash
-        fs:writeAllText(("%s/%s"):format(apmDataDir,localFilename))
+
+        local localFilename = ("%s/tempDownload/%s"):format(apmDataDir,packageFilename)
+        localFilenamesToInstall[pkg] = localFilename
+        fs:writeAllBytes(localFilename, content)
     end
 
     -- for each package:
     for _, toUpdateOrInstall in ipairs(actualPackagesToInstallOrUpdate) do
         local isUpgrade = toUpdateOrInstall["__apm_isUpgrade"] == true
         local srcFilename = localFilenamesToInstall[toUpdateOrInstall]
-        local f = fs:open(srcFilename, "r")
+        local f = fs:open(srcFilename, "rb")
         local pkg_nameStr = readIntegerLengthStringFromFileHandle(f, 2)
-        assert(pkg_nameStr == toUpdateOrInstall.name)
+        assert(pkg_nameStr == toUpdateOrInstall.name, ("a: %s, b: %s"):format(pkg_nameStr, toUpdateOrInstall.name))
         local pkg_versionStr = readIntegerLengthStringFromFileHandle(f, 2)
         local pkg_requirementsStr = readIntegerLengthStringFromFileHandle(f, 2)
         local pkg_descriptionStr = readIntegerLengthStringFromFileHandle(f, 2)
@@ -220,7 +234,8 @@ local function install(wantedPackages) -- like apt update + apt install
         local containedFiles = {}
         -- open the acpkg file
         for i = 1, pkg_fileCount do
-            local serializedFile = readIntegerLengthStringFromFileHandle(f, 4)
+            print("file:"..tostring(i))
+            local serializedFile = readIntegerLengthByteArrayFromFileHandle(f, 4)
             local fakeF = createVirtualFilehandle(serializedFile)
             local fileUpdateType = readIntegerFromFileHandle(fakeF, 1)
             local filePath = readIntegerLengthStringFromFileHandle(fakeF, 2)
