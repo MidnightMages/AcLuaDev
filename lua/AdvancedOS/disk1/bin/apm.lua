@@ -108,7 +108,16 @@ local function getAndParseCurrentlyInstalledPackageList()
     local installedPackageContent = fs:readAllText(installedPackagesListPath)
     local rv = parsePackageList(installedPackageContent)
     for _, pkg in ipairs(rv) do
-        pkg.installedFiles = string.split(pkg.installedFiles, ";")
+        if not pkg.installedFiles or #(string.trim(pkg.installedFiles)) == 0 then
+            pkg.installedFiles = {}
+        else
+            local splitted = string.split(pkg.installedFiles, ";")
+            local tbl = {}
+            for key, value in pairs(splitted) do
+                tbl[key] = value
+            end
+            pkg.installedFiles = tbl
+        end
     end
 
     return rv
@@ -133,7 +142,7 @@ local function saveInstalledPackagesList()
         end
 
         if type(pkg.installedFiles) == "table" then
-            table.insert(lines, table.concat(pkg.installedFiles,";"))
+            table.insert(lines, "installedFiles: "..table.concat(pkg.installedFiles,";"))
         end
 
         text = text .. ((
@@ -262,7 +271,8 @@ local function install(wantedPackages) -- like apt update + apt install
                 fileContents = fileContents,
             }
         end
-
+        f:close()
+        f = nil
 
         -- if this is an upgrade, look at the old files and remove all removed files. 
         if isUpgrade then
@@ -335,12 +345,12 @@ local function install(wantedPackages) -- like apt update + apt install
             version = pkg_versionStr,
             installedAsDependency = toUpdateOrInstall["__apm_installedAsDependency"],
             installedFiles = installedFilePathsToRemember,
-            test = 123
         }
         currentlyInstalledPackages[indexToSet] = lpkg
     end
 
     saveInstalledPackagesList()
+    fs:delete(tempDownloadFolder)
 end
 
 local function update() -- like apt update + apt upgrade
