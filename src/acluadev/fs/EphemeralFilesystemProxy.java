@@ -1,9 +1,9 @@
 package acluadev.fs;
 
+import acluadev.Main;
 import acluadev.misc.RuntimeAssert;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -114,6 +114,7 @@ public class EphemeralFilesystemProxy {
             assertPathNotInDeletedFolders(p);
             modifiedFileContents.put(p, content);
         } else {
+            Main.SuppressAutoReload();
             Files.write(p, content);
         }
     }
@@ -126,6 +127,7 @@ public class EphemeralFilesystemProxy {
             RuntimeAssert.RuntimeAssert(!modifiedFileContents.containsKey(p), "file exists already???");
             modifiedFileContents.put(p, new byte[]{});
         } else {
+            Main.SuppressAutoReload();
             Files.createFile(p);
         }
     }
@@ -154,6 +156,7 @@ public class EphemeralFilesystemProxy {
                 throw new NoSuchFileException("not found");
             }
         } else {
+            Main.SuppressAutoReload();
             Files.delete(p);
         }
     }
@@ -215,6 +218,7 @@ public class EphemeralFilesystemProxy {
                 throw new IOException("src wasnt found");
             }
         } else {
+            Main.SuppressAutoReload();
             Files.move(p1, p2);
         }
     }
@@ -235,6 +239,7 @@ public class EphemeralFilesystemProxy {
                 }
             }
         } else {
+            Main.SuppressAutoReload();
             Files.createDirectories(p);
         }
     }
