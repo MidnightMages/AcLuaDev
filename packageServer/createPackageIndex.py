@@ -46,7 +46,7 @@ Description: {self.description}
     
 def versionIsGreaterThanVersion(versionA:str, versionB:str):
     splittedA = versionA.split('.')
-    splittedB = versionA.split('.')
+    splittedB = versionB.split('.')
     assert len(splittedA) == len(splittedB)
     for i in range(0, len(splittedA)):
         if splittedA[i] > splittedB[i]:
@@ -77,7 +77,7 @@ for branch in ["dev", "stable"]:
                 assert item == f"{pkg.name}-{pkg.version}.acpkg"
                 foundPackages.append(pkg)
                 existingVersion = foundPackagesLargestVersion.get(pkg.name, None)
-                if existingVersion is None or versionIsGreaterThanVersion(pkg.version, existingVersion):
+                if existingVersion is None or versionIsGreaterThanVersion(pkg.version, existingVersion.version):
                     if existingVersion is not None:
                         existingVersion.isLatestVersion = False
                     foundPackagesLargestVersion[pkg.name] = pkg
