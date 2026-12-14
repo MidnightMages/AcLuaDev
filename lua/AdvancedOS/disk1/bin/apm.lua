@@ -22,6 +22,21 @@ local FILE_UPDATE_TYPE = {
     OnlyInstallInitially = 2,
 }
 
+local function parseSingleKvFileWithUniqueKeys(text)
+    local rv = {}
+    for line in string.gmatch(text, "[^\r\n]+") do
+        line = string.trim(line)
+        if #line > 0 then -- ignore empty lines
+            local splitted = string.split(line, ":", 2)
+            for i = 1, #splitted do splitted[i] = string.trim(splitted[i]) end -- trim key and value
+            local key = splitted[1]; local value = splitted[2];
+            assert(not rv[key], ("key %s already exists in rv??"):format(key))
+            rv[key] = value
+        end
+    end
+    return rv
+end
+
 local function parsePackageList(packageListText)
     local currentProperties = {}
 
@@ -96,7 +111,38 @@ local function sendHttpRequestAssertSuccessBinary(...)
     return resp:getResponseBodyBytes()
 end
 
-local function getAndParseOnlinePackageList() return parsePackageList(sendHttpRequestAssertSuccess("https://packages.ac.ghxx.dev/main/dev/packages.txt", "GET")) end
+local function getAndParseOnlinePackageLists()
+    ---@type ApmPackage[]
+    local rv = {}
+
+    local sourcesFiles = fs:list("/etc/apm/sources")
+    for _, sourceFileName in ipairs(sourcesFiles) do
+        sourceFileName =  "/etc/apm/sources/" .. sourceFileName
+        local sourceText = fs:readAllText(sourceFileName)
+        local kvs = parseSingleKvFileWithUniqueKeys(sourceText)
+        assert(kvs["URL"] and kvs["Suites"] and kvs["Channels"], "one key of URL Suites or Channels was missing in file "..(sourceFileName))
+
+        local baseUrl = kvs["URL"]:trimRight("/")
+        for suite in string.gmatch(kvs["Suites"], "%w+") do
+            suite = string.trim(suite) if #suite > 0 then
+                for channel in string.gmatch(kvs["Channels"], "%w+") do
+                    channel = string.trim(channel) if #channel > 0 then
+                        local packageChannelUrl = ("%s/%s/%s"):format(baseUrl,suite,channel)
+                        print(("Checking %s"):format(packageChannelUrl))
+
+                        local currPkgs = parsePackageList(sendHttpRequestAssertSuccess(("%s/packages.txt"):format(packageChannelUrl:trimRight("/")), "GET"))
+                        for _, value in ipairs(currPkgs) do
+                            value["__apm_package_channel_url"] = packageChannelUrl
+                            table.insert(rv, value)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return rv
+end
 
 local function getAndParseCurrentlyInstalledPackageList()
     if not fs:directoryExists(apmDataDir) then
@@ -155,7 +201,7 @@ local function saveInstalledPackagesList()
     fs:writeAllText(installedPackagesListPath, text)
 end
 
-local allAvailablePackages = getAndParseOnlinePackageList()
+local allAvailablePackages = getAndParseOnlinePackageLists()
 for _,pkg in ipairs(allAvailablePackages) do
     print(pkg.name ..": "..pkg.version)
 end
@@ -230,7 +276,8 @@ local function install(wantedPackages) -- like apt update + apt install
     local localFilenamesToInstall = {}
     for _, pkg in ipairs(actualPackagesToInstallOrUpdate) do
         local packageFilename = ("%s-%s.acpkg"):format(pkg.name, pkg.version)
-        local content = sendHttpRequestAssertSuccessBinary(("https://packages.ac.ghxx.dev/main/dev/packages/%s"):format(packageFilename))
+        assert(pkg["__apm_package_channel_url"] ~= nil, "somehow __apm_package_channel_url wasnt set?")
+        local content = sendHttpRequestAssertSuccessBinary(("%s/packages/%s"):format(pkg.__apm_package_channel_url, packageFilename))
         -- TODO compute sha256 hash and make sure it matches pkg.PackageHash
 
         local localFilename = ("%s/tempDownload/%s"):format(apmDataDir,packageFilename)
