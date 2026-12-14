@@ -429,5 +429,5 @@ end
 -- though, cleaner would be to just generate the metadata and maybe omit some filehashes or some info thats not absolutely necessary
 
 
-install({"misc"})
+install({"coreutils","apm","nano", "advancedos"})
 print("done")
