@@ -199,7 +199,7 @@ local function install(wantedPackages) -- like apt update + apt install
         local metaInfo = {}
         local latestAvailableVersion = nil
         for _, pkg in ipairs(allAvailablePackages) do
-            if pkg.name == toProcessNow and pkg.IsLatestVersionInHere then
+            if pkg.name == toProcessNow and pkg.IsLatestVersionInHere == "true" then
                 latestAvailableVersion = pkg
                 break
             end
