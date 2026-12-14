@@ -128,7 +128,7 @@ end
 function fs:list(filePath)
     local drive, drivePath = findDriveAndDrivePath(filePath)
     local res = drive:list(drivePath)
-    if not string.endsWith(filePath, "/") then filePath = filePath + "/" end
+    if not string.endsWith(filePath, "/") then filePath = filePath .. "/" end
     for prefix, _ in pairs(mounts) do
         --print("checking", prefix, filePath, #string.split(prefix:sub(#filePath+1),"/"), prefix:sub(#filePath+1), string.charCount(prefix:sub(#filePath+1), "/"))
         if string.startsWith(prefix, filePath) then -- and #string.split(prefix:sub(#filePath+1),"/") == 1
