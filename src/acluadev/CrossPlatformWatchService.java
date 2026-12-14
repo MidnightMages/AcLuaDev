@@ -17,6 +17,7 @@ public class CrossPlatformWatchService {
                 }
             }
             ws.take();
+        } catch (NoSuchFileException ignored) {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
