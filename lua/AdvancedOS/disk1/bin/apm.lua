@@ -488,13 +488,11 @@ elseif operation == "upgrade" then
 else
     print(([[Error: Unsupported operation '%s'. Usage: 
 Install or update one or more packages
-apm install <packageName> [packageName ...]
-
+    apm install <packageName> [packageName ...]
 Update all packages:
-apm upgrade
-
+    apm upgrade
 Remove one or more packages:
-apm remove <packageName> [packageName ...]
-]]):format(operation))
+    apm remove <packageName> [packageName ...]
+]]):format(operation):replace("\r\n","\n"))
 end
 print("done")
