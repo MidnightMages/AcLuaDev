@@ -231,6 +231,7 @@ end
 
 ---@param wantedPackages string[]
 local function install(wantedPackages) -- like apt update + apt install
+    -- TODO refuse downgrades
     -- grab the online package list
     -- to wantedPackages add all dependencies    
     -- from this extract the packages that need to be newly installed (i.e the ones wanted, and not installed already, or with an unsatisfactory version)
@@ -475,6 +476,25 @@ end
 -- for the initial setup, tell apm which package versions are already installed on the system, and just install those ones again, while ignoring that the destination files already exist.
 -- though, cleaner would be to just generate the metadata and maybe omit some filehashes or some info thats not absolutely necessary
 
+local argstring = table.concat(table.pack(...)," ")
+local splitted = string.split(argstring, " ")
+local operation = splitted[1]
+if operation == "install" then
+    install(select(1,splitted))
+elseif operation == "remove" then
+    remove(select(1,splitted))
+elseif operation == "upgrade" then
+    update()
+else
+    print(([[Error: Unsupported operation '%s'. Usage: 
+Install or update one or more packages
+apm install <packageName> [packageName ...]
 
-install({"coreutils","apm","nano", "advancedos"})
+Update all packages:
+apm upgrade
+
+Remove one or more packages:
+apm remove <packageName> [packageName ...]
+]]):format(operation))
+end
 print("done")
