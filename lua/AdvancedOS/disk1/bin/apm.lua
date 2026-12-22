@@ -177,13 +177,28 @@ end
 ---@type LocalApmPackage[]
 local currentlyInstalledPackages = getAndParseCurrentlyInstalledPackageList()
 
+---comment
+---@param a string
+---@param b string
+---@return boolean
+local function stringCompare(a,b)-- return true if a<b
+    for i = 1, math.min(#a,#b) do
+        local chrA = string.byte(a,i,i)
+        local chrB = string.byte(b,i,i)
+        if chrA ~= chrB then
+            return chrA < chrB
+        end
+    end
+    return #a < #b
+end
+
 local function saveInstalledPackagesList()
     if not fs:directoryExists(apmDataDir) then
         fs:makeDirectory(apmDataDir)
     end
     
     local text = ""
-
+    table.sort(currentlyInstalledPackages, function(a, b) return stringCompare(a.name, b.name) end)
     for _, pkg in ipairs(currentlyInstalledPackages) do
         local lines = {}
         for key, value in pairs(pkg) do
@@ -193,7 +208,11 @@ local function saveInstalledPackagesList()
         end
 
         if type(pkg.installedFiles) == "table" then
-            table.insert(lines, "installedFiles: "..table.concat(pkg.installedFiles,";"))
+            local serializedInstalledFiles = {}
+            for index, value in ipairs(pkg.installedFiles) do
+                table.insert(serializedInstalledFiles, value.path)
+            end
+            table.insert(lines, "installedFiles: "..table.concat(serializedInstalledFiles,";"))
         end
 
         text = text .. ((
@@ -362,6 +381,7 @@ local function install(wantedPackages) -- like apt update + apt install
             end
         end
         
+        ---@type LocalApmPackage_InstalledFile[]
         local installedFilePathsToRemember = {}
         -- in any case, create all the files listed in the acpkg file and possibly in the future run the post-install lua script
         for filePath, fileData in pairs(containedFiles) do
@@ -392,7 +412,11 @@ local function install(wantedPackages) -- like apt update + apt install
 
                 -- write actual file
                 fs:writeAllBytes(filePath, fileData.fileContents)
-                table.insert(installedFilePathsToRemember, filePath)
+                ---@type LocalApmPackage_InstalledFile
+                local installedFileToRemember = {
+                    path = filePath
+                }
+                table.insert(installedFilePathsToRemember, installedFileToRemember)
             end
         end
 
@@ -459,7 +483,10 @@ local function remove(unwantedPackages) -- like apt remove
         for idx, value in ipairs(currentlyInstalledPackages) do
             if value.name == packageName then instPkgIdx = idx; instPkg = value; break end
         end
-        assert(instPkgIdx ~= nil, ("couldnt find package %s. seemingly it is not installed"):format(packageName))
+        if instPkgIdx == nil then
+            print(("Error: Couldnt find package %s. Seemingly it is not installed"):format(packageName))
+            return
+        end
 
         
         -- delete all files listed in the package info; probably also delete configuration files. Also delete modified files.  
