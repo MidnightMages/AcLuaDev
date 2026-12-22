@@ -3,6 +3,7 @@ package acluadev;
 import com.sun.nio.file.SensitivityWatchEventModifier;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 
 import static java.nio.file.StandardWatchEventKinds.*;
@@ -17,7 +18,7 @@ public class CrossPlatformWatchService {
                 }
             }
             ws.take();
-        } catch (NoSuchFileException ignored) {
+        } catch (NoSuchFileException | UncheckedIOException ignored) {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
