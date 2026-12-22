@@ -1,7 +1,10 @@
 package acluadev.misc;
 
 import acluadev.LuaVirtualMachine;
-import dev.asdf00.jluavm.api.userdata.*;
+import dev.asdf00.jluavm.api.userdata.LuaCallable;
+import dev.asdf00.jluavm.api.userdata.LuaDeserializer;
+import dev.asdf00.jluavm.api.userdata.LuaExposed;
+import dev.asdf00.jluavm.api.userdata.LuaUserData;
 import dev.asdf00.jluavm.exceptions.LuaJavaError;
 import dev.asdf00.jluavm.runtime.types.LuaObject;
 import dev.asdf00.jluavm.runtime.utils.UDTranslators;
@@ -167,8 +170,11 @@ public class TextBufferUD implements LuaUserData {
                         break lineLoop;
                     }
                     case '\r' -> {
-                        // carriage return jumps back to the start of the line
-                        x = 0;
+                        // workaround for a \r\n lineendings in windows multiline strings being replaced with all \0
+                        if (printed < uText.length() && uText.charAt(printed) != '\n') {
+                            // carriage return jumps back to the start of the line
+                            x = 0;
+                        }
                     }
                     case '\b' -> {
                         if (x > 0) {
