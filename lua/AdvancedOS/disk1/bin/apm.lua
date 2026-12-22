@@ -205,8 +205,11 @@ local _allAvailablePackages = nil
 local function allAvailablePackages_getter()
     if not _allAvailablePackages then
         _allAvailablePackages = getAndParseOnlinePackageLists()
+        print("All latest packages:")
         for _,pkg in ipairs(_allAvailablePackages) do
-            print(pkg.name ..": "..pkg.version)
+            if pkg.IsLatestVersionInHere == "true" then
+                print(pkg.name ..": "..pkg.version)
+            end
         end
     end
     
@@ -249,6 +252,7 @@ local function install(wantedPackages) -- like apt update + apt install
     for _, value in ipairs(wantedPackages) do wantedPackages_lookup[value] = true end
     while #packagesToProcess > 0 do
         local toProcessNow = table.remove(packagesToProcess)
+        print(("Checking requested package %s"):format(toProcessNow))
         local metaInfo = {}
         local latestAvailableVersion = nil
         for _, pkg in ipairs(allAvailablePackages_getter()) do
@@ -270,7 +274,15 @@ local function install(wantedPackages) -- like apt update + apt install
         if (locallyInstalledVersion == nil) or (latestAvailableVersion.version ~= locallyInstalledVersion.version) then -- if we need to install or update
             -- add all dependency packages to packagesToProcess and indicate that this package was installed as a dependency via installedAsDependency=true
             table.insert(actualPackagesToInstallOrUpdate, setmetatable(latestAvailableVersion, {__index=metaInfo}))
+        elseif latestAvailableVersion.version == locallyInstalledVersion.version then
+            print(("Package '%s' is already on the latest version."):format(toProcessNow))
         end
+    end
+
+
+    if not next(actualPackagesToInstallOrUpdate) then
+        print("Nothing to do.")
+        return
     end
 
     -- TODO maybe sort actualPackagesToInstallOrUpdate such that we install dependencies first
@@ -292,9 +304,6 @@ local function install(wantedPackages) -- like apt update + apt install
         fs:writeAllBytes(localFilename, content)
     end
 
-    if not next(actualPackagesToInstallOrUpdate) then
-        print("Nothing to do.")
-    end
     -- for each package:
     for _, toUpdateOrInstall in ipairs(actualPackagesToInstallOrUpdate) do
         print(("Installing %s:%s"):format(toUpdateOrInstall.name, toUpdateOrInstall.version))
