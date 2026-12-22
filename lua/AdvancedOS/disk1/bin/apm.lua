@@ -152,6 +152,8 @@ local function getAndParseCurrentlyInstalledPackageList()
     local installedPackagesListPath = apmDataDir.."/installed.txt"
     if not fs:fileExists(installedPackagesListPath) then fs:writeAllText(installedPackagesListPath, "") end
     local installedPackageContent = fs:readAllText(installedPackagesListPath)
+
+    ---@type LocalApmPackage[]
     local rv = parsePackageList(installedPackageContent)
     for _, pkg in ipairs(rv) do
         if not pkg.installedFiles or #(string.trim(pkg.installedFiles)) == 0 then
@@ -554,13 +556,12 @@ elseif operation == "remove" then
 elseif operation == "upgrade" then
     update()
 else
-    print(([[Error: Unsupported operation '%s'. Usage: 
+    print(([=[Error: Unsupported operation '%s'. Usage: 
 Install or update one or more packages
     apm install <packageName> [packageName ...]
 Update all packages:
     apm upgrade
 Remove one or more packages:
-    apm remove <packageName> [packageName ...]
-]]):format(operation):replace("\r\n","\n"))
+    apm remove <packageName> [packageName ...]]=]):format(operation))
 end
 print("done")
