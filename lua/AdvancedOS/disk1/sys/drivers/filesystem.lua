@@ -86,6 +86,13 @@ function fs:writeAllText(filePath, content)
     handle:close()
 end
 
+function fs:writeAllBytes(filePath, content)
+    local drive, drivePath = findDriveAndDrivePath(filePath)
+    local handle = drive:open(drivePath, "wb")
+    handle:write(content)
+    handle:close()
+end
+
 function fs:appendAllText(filePath, content)
     local drive, drivePath = findDriveAndDrivePath(filePath)
     local handle = drive:open(drivePath, "a")

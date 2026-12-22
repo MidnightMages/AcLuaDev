@@ -90,7 +90,7 @@ public class ManagedMassStorageUD extends BaseMassStorageUD {
 
     // ########################## LUA API RELATED ##########################
     private static final HashSet<String> supportedBaseFileModes = new HashSet<>(List.of(new String[]{
-            "r", "w", "a", "r+", "w+"//, "rb", "wb", "ab", "r+b", "w+b"
+            "r", "w", "a", "r+", "w+", "rb", "wb", "ab", "r+b", "w+b"
     }));
 
     @LuaCallable
@@ -114,30 +114,32 @@ public class ManagedMassStorageUD extends BaseMassStorageUD {
 
         var baseMode = mode.charAt(0);
         boolean isPlusMode = mode.contains("+");
+        boolean isBinaryMode = mode.contains("b");
         LuaFsFileUD handle;
         switch (baseMode) {
             case 'r' -> {
                 if (!fileExists(filePath))
                     throw new LuaJavaError("file '%s' does not exist".formatted(filePath));
-                handle = createFileHandle(filePath, false, true, isPlusMode, false, false);
+                handle = createFileHandle(filePath, false, true, isPlusMode, false, false, isBinaryMode);
             }
             case 'w' -> {
-                handle = createFileHandle(filePath, true, isPlusMode, true, false, true);
+                handle = createFileHandle(filePath, true, isPlusMode, true, false, true, isBinaryMode);
                 handle.clear();
             }
             case 'a' -> {
-                handle = createFileHandle(filePath, true, false, true, true, false);
+                handle = createFileHandle(filePath, true, false, true, true, false, isBinaryMode);
             }
             default -> throw new IllegalStateException("unreachable");
         }
         return handle;
     }
 
-    public LuaFsFileUD createFileHandle(String filePath, boolean autocreate, boolean handleCanRead, boolean handleCanWrite, boolean isAppendMode, boolean clearFileOnOpen) {
+    public LuaFsFileUD createFileHandle(String filePath, boolean autocreate, boolean handleCanRead, boolean handleCanWrite, boolean isAppendMode, boolean clearFileOnOpen,
+                                        boolean isBinary) {
         if (openFilehandles.containsKey(new File(filePath)))
             throw new LuaJavaError("file is already opened");
 
-        return new LuaFsFileUD(this, autocreate, filePath, handleCanRead, handleCanWrite, isAppendMode, clearFileOnOpen);
+        return new LuaFsFileUD(this, autocreate, filePath, handleCanRead, handleCanWrite, isAppendMode, clearFileOnOpen, isBinary);
     }
 
     @LuaCallable

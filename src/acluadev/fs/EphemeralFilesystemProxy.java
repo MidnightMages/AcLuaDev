@@ -3,6 +3,7 @@ package acluadev.fs;
 import acluadev.misc.RuntimeAssert;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -16,7 +17,7 @@ public class EphemeralFilesystemProxy {
      */
     private final Path realFsBasePathForAsserts;
     private final boolean isEphemeral;
-    private final HashMap<Path, String> modifiedFileContents; // contains newly added virtual files
+    private final HashMap<Path, byte[]> modifiedFileContents; // contains newly added virtual files
     private final HashSet<Path> deletedFiles; // should contain all files that virtually no longer exist in the filesystem
     private final HashSet<Path> deletedDirectories; // same but for folders
     private final HashSet<Path> createdDirectories; // created virtual folders
@@ -86,7 +87,7 @@ public class EphemeralFilesystemProxy {
         return Files.isDirectory(p);
     }
 
-    public String readString(Path p) throws IOException {
+    public byte[] readBytes(Path p) throws IOException {
         assertPathIsValid(p);
         RuntimeAssert.RuntimeAssert(exists(p), "file didnt exist somehow");
         if (isEphemeral) {
@@ -100,10 +101,10 @@ public class EphemeralFilesystemProxy {
             }
             // otherwise try reading
         }
-        return Files.readString(p);
+        return Files.readAllBytes(p);
     }
 
-    public void writeString(Path p, CharSequence content) throws IOException {
+    public void writeBytes(Path p, byte[] content) throws IOException {
         assertPathIsValid(p);
         RuntimeAssert.RuntimeAssert(exists(p), "file didnt exist somehow");
         if (isEphemeral) {
@@ -111,9 +112,9 @@ public class EphemeralFilesystemProxy {
             assert modifiedFileContents != null;
             RuntimeAssert.RuntimeAssert(!deletedFiles.contains(p), "file is still marked as deleted");
             assertPathNotInDeletedFolders(p);
-            modifiedFileContents.put(p, content.toString());
+            modifiedFileContents.put(p, content);
         } else {
-            Files.writeString(p, content);
+            Files.write(p, content);
         }
     }
 
@@ -123,7 +124,7 @@ public class EphemeralFilesystemProxy {
             assertPathNotInDeletedFolders(p);
             assert modifiedFileContents != null;
             RuntimeAssert.RuntimeAssert(!modifiedFileContents.containsKey(p), "file exists already???");
-            modifiedFileContents.put(p, "");
+            modifiedFileContents.put(p, new byte[]{});
         } else {
             Files.createFile(p);
         }
@@ -197,7 +198,7 @@ public class EphemeralFilesystemProxy {
                 RuntimeAssert.RuntimeAssert(!exists(p2), "dest already exists");
                 RuntimeAssert.RuntimeAssert(exists(p2.getParent()), "parent does not exist");
                 assert modifiedFileContents != null;
-                modifiedFileContents.put(p2, readString(p1));
+                modifiedFileContents.put(p2, readBytes(p1));
                 delete(p1);
             } else if (isDirectory(p1)) {
                 try (var entriesToMove = list(p1)) {
@@ -244,6 +245,6 @@ public class EphemeralFilesystemProxy {
             return Files.size(p);
 
         RuntimeAssert.RuntimeAssert(exists(p), "file does not exist");
-        return readString(p).length();
+        return readBytes(p).length;
     }
 }
