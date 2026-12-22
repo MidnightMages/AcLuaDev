@@ -75,7 +75,7 @@ local function createVirtualFilehandle(backingArray)
             assert(type(wantedReadAmount)=="number", "expected wantedReadAmount to be number or nil")
             assert(nextBytePtr <= #backingArray, "ran out of data and still called read :C")
             local maxReadAmount = #backingArray-nextBytePtr+1
-            print("min:",tostring(wantedReadAmount), tostring(maxReadAmount))
+            --print("min:",tostring(wantedReadAmount), tostring(maxReadAmount))
             local actualReadAmount = math.min(wantedReadAmount,maxReadAmount)
             if wantedReadAmount == -1 then actualReadAmount = maxReadAmount end
             local rv = table.move(backingArray,nextBytePtr, nextBytePtr+actualReadAmount-1, 1, {})
@@ -149,7 +149,7 @@ local function readIntegerFromFileHandle(filehandle, byteCount)
     local rv = 0
     for i = byteCount, 1, -1 do
         rv = rv * 256 + byteTable[i] -- read in reverse as we need little endian
-        print(byteTable[i])
+        --print(byteTable[i])
     end
     return rv
 end
@@ -234,12 +234,12 @@ local function install(wantedPackages) -- like apt update + apt install
         local containedFiles = {}
         -- open the acpkg file
         for i = 1, pkg_fileCount do
-            print("file:"..tostring(i))
+            --print("file:"..tostring(i))
             local serializedFile = readIntegerLengthByteArrayFromFileHandle(f, 4)
             local fakeF = createVirtualFilehandle(serializedFile)
             local fileUpdateType = readIntegerFromFileHandle(fakeF, 1)
             local filePath = readIntegerLengthStringFromFileHandle(fakeF, 2)
-            local fileContents = readIntegerLengthStringFromFileHandle(fakeF, 4)
+            local fileContents = readIntegerLengthByteArrayFromFileHandle(fakeF, 4)
             local fileHash = fakeF.read(-1)
             -- TODO validate hash
             
@@ -299,12 +299,12 @@ local function install(wantedPackages) -- like apt update + apt install
                 end
 
                 -- write actual file
-                fs:writeAllText(filePath, fileData.fileContents)
+                fs:writeAllBytes(filePath, fileData.fileContents)
                 table.insert(installedFilePathsToRemember, filePath)
             end
         end
 
-        local indexToSet = #currentlyInstalledPackages + 1
+        local indexToSet = nil
         for index, value in ipairs(currentlyInstalledPackages) do
             if value.name == toUpdateOrInstall.name then
                 indexToSet = index
@@ -312,6 +312,7 @@ local function install(wantedPackages) -- like apt update + apt install
             end
         end
         assert((indexToSet == nil) == (isUpgrade == false), ("is nil? %s, is upgrade? %s"):format(indexToSet, isUpgrade))
+        indexToSet = indexToSet or (#currentlyInstalledPackages + 1)
 
         -- write metadata so we know which files we have installed for next time we upgrade this package
         ---@type LocalApmPackage
@@ -404,3 +405,4 @@ end
 
 
 install({"misc"})
+print("done")
