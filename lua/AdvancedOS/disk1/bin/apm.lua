@@ -158,9 +158,14 @@ local function getAndParseCurrentlyInstalledPackageList()
             pkg.installedFiles = {}
         else
             local splitted = string.split(pkg.installedFiles, ";")
+            ---@type LocalApmPackage_InstalledFile[]
             local tbl = {}
-            for key, value in pairs(splitted) do
-                tbl[key] = value
+            for key, value in ipairs(splitted) do
+                ---@type LocalApmPackage_InstalledFile
+                local installedFile = {
+                    path = value
+                }
+                table.insert(tbl, installedFile)
             end
             pkg.installedFiles = tbl
         end
@@ -463,21 +468,38 @@ local function remove(unwantedPackages) -- like apt remove
             -- TODO what happens if a dependency is autoinstalled and then we call install() and install that dependency. We should mark it as installed regularly, even if the version is already correct.
             -- Similarly, what happens if we uninstall it specifically but its still in use as a dependency
             
-            fs:remove(file.path)
+            print(("attempting to delete '%s'"):format(file.path))
+            if fs:fileExists(file.path) then
+                fs:delete(file.path)
+            end
 
             -- run up the directory tree and remove all empty directories
-            local dir = file.path
-            while true do
-                local splitted = string.split(dir,'/')
-                if #splitted < 2 then break end
-                dir = splitted[#splitted]
-                if dir ~= "/" then -- if not root
-                    if next(fs:list(dir)) == nil then -- if empty
-                        print(("Removing empty directory '%s'."):format(dir))
-                        fs.remove(dir) -- remove the empty directory
+            local splitted = string.split(file.path, "/")
+            local parentDirs = table.pack(table.unpack(splitted, 1,#splitted-1))
+            for i = #parentDirs, 2, -1 do -- take all paths (1:i) for all possible i
+                local currPath = table.concat(parentDirs,"/",1,i)
+                if currPath ~= "" then -- to exclude the root folder that will show up as an empty string
+                    print(("checking path %s"):format(currPath))
+                    assert(fs:directoryExists(currPath), ("somehow the parent directory '%s' does not exist?"):format(currPath))
+                    if next(fs:list(currPath)) == nil then -- if empty
+                        print(("Removing empty directory '%s'."):format(currPath))
+                        fs:delete(currPath) -- remove the empty directory
                     end
                 end
             end
+
+            -- while true do
+            --     local splitted = string.split(dir,'/')
+            --     if #splitted < 2 then break end
+            --     dir = splitted[#splitted]
+            --     if dir ~= "/" then -- if not root                
+            --         print("listing...")
+            --         if next(fs:list(dir)) == nil then -- if empty
+            --             print(("Removing empty directory '%s'."):format(dir))
+            --             fs:delete(dir) -- remove the empty directory
+            --         end
+            --     end
+            -- end
         end
 
         -- remove it from the list of packages
