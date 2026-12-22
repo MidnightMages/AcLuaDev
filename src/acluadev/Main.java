@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import dev.asdf00.jluavm.api.functions.ApiFunctionRegistry;
 import dev.asdf00.jluavm.api.functions.AtomicLuaFunction;
-import dev.asdf00.jluavm.internals.javac.DelayedJavaCompiler;
 import dev.asdf00.jluavm.runtime.types.LuaJavaApiFunction;
 import dev.asdf00.jluavm.runtime.types.LuaObject;
 
@@ -64,8 +63,8 @@ public class Main {
         var configPath = Path.of(projDir, "config.json");
         if (!Files.exists(configPath)) {
             Files.writeString(configPath, new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValueAsString(
-                    new Config("lua/AdvancedOS", false,
-                            false, 1)
+                            new Config("lua/AdvancedOS", false,
+                                    false, 1)
                     )
             );
         }
@@ -81,13 +80,13 @@ public class Main {
         ScreenBlockEntity[] screenConsoles = Stream.generate(ScreenBlockEntity::new)
                 .limit(cfg.screenCount())
                 .toArray(ScreenBlockEntity[]::new);
-        Arrays.stream(screenConsoles).forEach(x->
+        Arrays.stream(screenConsoles).forEach(x ->
                 x.create());
         while (true) {
 
             LuaVirtualMachine vm = new LuaVirtualMachine();
-            Arrays.stream(screenConsoles).forEach(x->x.clear());
-            Arrays.stream(screenConsoles).forEach(x->x.init(vm));
+            Arrays.stream(screenConsoles).forEach(x -> x.clear());
+            Arrays.stream(screenConsoles).forEach(x -> x.init(vm));
             Thread lvmThread = new Thread(() -> {
                 vm.startLuaVm(watchPath, cfg, screenConsoles);
             });
@@ -102,6 +101,7 @@ public class Main {
                 break;
             }
             try {
+                println("ON DISK FILE CHANGE WAS DETECTED. REBOOTING!");
                 vm.triggerMachineEvent("shutdown");
                 try {
                     lvmThread.join();
