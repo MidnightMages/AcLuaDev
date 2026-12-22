@@ -201,11 +201,17 @@ local function saveInstalledPackagesList()
     fs:writeAllText(installedPackagesListPath, text)
 end
 
-local allAvailablePackages = getAndParseOnlinePackageLists()
-for _,pkg in ipairs(allAvailablePackages) do
-    print(pkg.name ..": "..pkg.version)
+local _allAvailablePackages = nil
+local function allAvailablePackages_getter()
+    if not _allAvailablePackages then
+        _allAvailablePackages = getAndParseOnlinePackageLists()
+        for _,pkg in ipairs(_allAvailablePackages) do
+            print(pkg.name ..": "..pkg.version)
+        end
+    end
+    
+    return _allAvailablePackages
 end
-
 
 local function readIntegerFromFileHandle(filehandle, byteCount)
     local byteTable = filehandle:read(byteCount)
@@ -245,13 +251,13 @@ local function install(wantedPackages) -- like apt update + apt install
         local toProcessNow = table.remove(packagesToProcess)
         local metaInfo = {}
         local latestAvailableVersion = nil
-        for _, pkg in ipairs(allAvailablePackages) do
+        for _, pkg in ipairs(allAvailablePackages_getter()) do
             if pkg.name == toProcessNow and pkg.IsLatestVersionInHere == "true" then
                 latestAvailableVersion = pkg
                 break
             end
         end
-        assert(latestAvailableVersion ~= nil, ("requested package %s was not found in any package source"):format(toProcessNow))
+        assert(latestAvailableVersion ~= nil, ("requested package '%s' was not found in any package source"):format(toProcessNow))
         local locallyInstalledVersion = nil
         for _, localPkg in ipairs(currentlyInstalledPackages) do
             if localPkg.name == toProcessNow then
@@ -411,7 +417,7 @@ local function update() -- like apt update + apt upgrade
     -- run install(ToUpdate), or maybe factor out a common body
     local toUpdate = {}
     for _, installedPkg in ipairs(currentlyInstalledPackages) do
-        for _, availablePkg in ipairs(allAvailablePackages) do
+        for _, availablePkg in ipairs(allAvailablePackages_getter()) do
             ---@diagnostic disable-next-line: undefined-field
             if availablePkg.IsLatestVersionInHere == "true" and availablePkg.name == installedPkg then
                 if availablePkg.version ~= installedPkg.version then
@@ -478,11 +484,15 @@ end
 
 local argstring = table.concat(table.pack(...)," ")
 local splitted = string.split(argstring, " ")
+for i = #splitted, 1, -1 do -- trim and remove empty entries
+    splitted[i] = string.trim(splitted[i])
+    if #splitted[i] == 0 then table.remove(splitted, i) end
+end
 local operation = splitted[1]
 if operation == "install" then
-    install(select(1,splitted))
+    install(table.pack(select(2,table.unpack(splitted))))
 elseif operation == "remove" then
-    remove(select(1,splitted))
+    remove(table.pack(select(2,table.unpack(splitted))))
 elseif operation == "upgrade" then
     update()
 else
