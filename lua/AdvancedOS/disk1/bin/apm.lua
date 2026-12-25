@@ -263,12 +263,12 @@ local _allAvailablePackages = nil
 local function allAvailablePackages_getter()
     if not _allAvailablePackages then
         _allAvailablePackages = getAndParseOnlinePackageLists()
-        print("All latest packages:")
+        --[[print("All latest packages:")
         for _,pkg in ipairs(_allAvailablePackages) do
             if pkg.IsLatestVersionInHere == "true" then
                 print(pkg.name ..": "..pkg.version)
             end
-        end
+        end]]
     end
     
     return _allAvailablePackages
@@ -586,6 +586,43 @@ local function remove(unwantedPackages) -- like apt remove
     saveInstalledPackagesList()
 end
 
+---@param _searchString string
+local function search(_searchString)
+    local searchString = string.trim(string.lower(_searchString))
+    local foundPackages = {}
+    for _, pkg in ipairs(allAvailablePackages_getter()) do
+        if pkg.IsLatestVersionInHere == "true" and ( -- if latest
+                (string.find(string.lower(pkg.name), searchString, 1, true) ~= nil) or (string.find(string.lower(pkg.Description), searchString, 1, true) ~= nil) -- if name or description matches
+            ) then
+            table.insert(foundPackages, pkg)
+        end
+    end
+    if #foundPackages == 0 then
+        print("No matches found.")
+    else
+        local function uppercaseMatchesCaseInsensitive(text, searchString_, transformationFunc)
+            local startIdx = 1
+            local replaced = ""
+            while true do
+                local s, e = string.find(string.lower(text), string.lower(searchString_), startIdx)
+                if e == nil then
+                    replaced = replaced..string.sub(text,startIdx)
+                    break
+                end
+                assert(s, "provable as e!=nil should imply s!=nil")
+                replaced = replaced..string.sub(text,startIdx,s-1)..transformationFunc(string.sub(text,s,e))
+                startIdx = e+1
+            end
+            return replaced
+        end
+
+        print("Found matches:")
+        for _, pkg in ipairs(foundPackages) do
+            print(("%s:%s: %s"):format(pkg.name, pkg.version, uppercaseMatchesCaseInsensitive(pkg.Description, searchString, string.upper)))
+        end
+    end
+end
+
 -- for the initial setup, tell apm which package versions are already installed on the system, and just install those ones again, while ignoring that the destination files already exist.
 -- though, cleaner would be to just generate the metadata and maybe omit some filehashes or some info thats not absolutely necessary
 
@@ -602,6 +639,8 @@ elseif operation == "remove" then
     remove(table.pack(select(2,table.unpack(splitted))))
 elseif operation == "upgrade" then
     update()
+elseif operation == "search" then
+    search(table.concat(splitted, " ", 2))
 else
     print(([=[Error: Unsupported operation '%s'. Usage: 
 Install or update one or more packages
@@ -609,6 +648,7 @@ Install or update one or more packages
 Update all packages:
     apm upgrade
 Remove one or more packages:
-    apm remove <packageName> [packageName ...]]=]):format(operation))
+    apm remove <packageName> [packageName ...]
+Search for packages:
+    apm search <case insensitive search string>]=]):format(operation))
 end
-print("done")
