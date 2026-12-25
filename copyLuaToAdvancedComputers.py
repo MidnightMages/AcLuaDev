@@ -17,7 +17,7 @@ shutil.copy(os.path.join(acLuaDevPath, "lua/AdvancedOS/uefi.lua"), os.path.join(
 
 
 osDestPath = os.path.abspath(os.path.join(acPath, "src/main/resources/assets/advancedcomputers/lua/premade_floppies/acos"))
-filesNotToDeleteOrCopy = ["boot.cfg", "etc/fstab"]
+filesNotToDeleteOrCopy = ["boot.cfg", "etc/fstab", "etc/apm/sources/testharnessMainDev", ".package_source"] # no leading slashes
 
 # remove all unblacklisted files
 
@@ -49,10 +49,12 @@ for (root, dirs, files) in os.walk(luaSrcPath, topdown=True):
         currDestPath = os.path.join(destRoot, dir)
         if not os.path.exists(currDestPath):
             os.mkdir(currDestPath)
-    
+
+    relativeFolderPath = os.path.relpath(root, luaSrcPath)
     for file in files:
         currDestPath = os.path.join(destRoot, file)
-        if not os.path.exists(currDestPath):
+        relativeDestPath = os.path.normpath(os.path.join(relativeFolderPath, file)).replace("\\","/")
+        if relativeDestPath.strip("/") not in filesNotToDeleteOrCopy and not os.path.exists(currDestPath):
             shutil.copy(os.path.join(root, file), currDestPath)
 
 print("Done!")
