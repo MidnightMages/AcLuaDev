@@ -111,9 +111,28 @@ local function sendHttpRequestAssertSuccessBinary(...)
     return resp:getResponseBodyBytes()
 end
 
+---comment
+---@param a string
+---@param b string
+---@return boolean
+local function isVersionGreaterThan(a, b)
+    local splittedA = string.split(a, ".")
+    local splittedB = string.split(b, ".")
+    assert(#splittedA == #splittedB)
+    for i = 1, #splittedA do
+        local numA = assert(tonumber(splittedA[i]), "unparsable version A")
+        local numB = assert(tonumber(splittedB[i]), "unparsable version B")
+        if numA > numB then return true end -- definitely greater at this point
+    end
+    return false -- equal or less
+end
+
 local function getAndParseOnlinePackageLists()
     ---@type ApmPackage[]
     local rv = {}
+
+    ---@type table<string,ApmPackage>
+    local rv_packages_marked_as_latest = {} -- key: packageName, value: packageObject
 
     local sourcesFiles = fs:list("/etc/apm/sources")
     for _, sourceFileName in ipairs(sourcesFiles) do
@@ -134,6 +153,19 @@ local function getAndParseOnlinePackageLists()
                         for _, value in ipairs(currPkgs) do
                             value["__apm_package_channel_url"] = packageChannelUrl
                             table.insert(rv, value)
+                            if value.IsLatestVersionInHere == "true" then
+                                local existingLatest = rv_packages_marked_as_latest[value.name]
+                                if existingLatest == nil then -- no previous latest version --> this is a first latest one
+                                    rv_packages_marked_as_latest[value.name] = value
+                                else 
+                                    if isVersionGreaterThan(value.version, existingLatest.version) then -- if new one is later than the existing one
+                                        existingLatest.IsLatestVersionInHere = "false"
+                                        rv_packages_marked_as_latest[value.name] = value
+                                    else -- if the existing one is still later
+                                        value.IsLatestVersionInHere = "false"
+                                    end
+                                end
+                            end
                         end
                     end
                 end
