@@ -502,7 +502,13 @@ local function update() -- like apt update + apt upgrade
             ---@diagnostic disable-next-line: undefined-field
             if availablePkg.IsLatestVersionInHere == "true" and availablePkg.name == installedPkg.name then
                 if availablePkg.version ~= installedPkg.version then
-                    table.insert(toUpdate, installedPkg.name)
+                    if isVersionGreaterThan(availablePkg.version, installedPkg.version) then
+                        table.insert(toUpdate, installedPkg.name)
+                    else
+                        print(("WARNING: Refusing to downgrade locally installed package %s:%s to new latest version %s.")
+                            :format(installedPkg.name, installedPkg.version, availablePkg.version)
+                        )
+                    end
                 end
                 break
             end
