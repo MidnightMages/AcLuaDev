@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 from enum import Enum
 import hashlib
@@ -287,7 +288,7 @@ for (existingPackageNameAndVersion, existingPackage) in packageList.items():
     if existingPackageName in packagesToUpload: # no need to process packages that we arent modifying
         newPackageVersion = packagesToUpload[existingPackageName]        
         if newPackageVersion.version == existingPackageVersion: # if version is the same, the hash must be too, otherwise we forgot to bump the version
-            assert newPackageVersion.getPackageHash() == existingPackage.PackageHash, f"Package hash for package {existingPackageName} differs but version is already in use in the online dev package list. Did you forget to bump the version number?"
+            assert newPackageVersion.getPackageHash() == existingPackage.PackageHash, f"Package hash for package \n>>>>>>>>>>   {existingPackageName}   <<<<<<<<<<\n differs but version is already in use in the online dev package list. Did you forget to bump the version number?"
             del packagesToUpload[existingPackageName] # dont upload it       
             print(f"Skipping package {existingPackageName} as it is already uploaded exactly as produced")                     
         else:
