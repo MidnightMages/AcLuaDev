@@ -325,6 +325,7 @@ local function install(wantedPackages) -- like apt update + apt install
             if localPkg.name == toProcessNow then
                 locallyInstalledVersion = localPkg
                 metaInfo["__apm_isUpgrade"] = true
+                metaInfo["__apm_existing_local_package"] = locallyInstalledVersion
                 break
             end
         end
@@ -364,8 +365,16 @@ local function install(wantedPackages) -- like apt update + apt install
 
     -- for each package:
     for _, toUpdateOrInstall in ipairs(actualPackagesToInstallOrUpdate) do
-        print(("Installing %s:%s"):format(toUpdateOrInstall.name, toUpdateOrInstall.version))
         local isUpgrade = toUpdateOrInstall["__apm_isUpgrade"] == true
+        if isUpgrade then
+            print(("Upgrading %s:%s to new version %s"):format(
+                toUpdateOrInstall.name, 
+                assert(toUpdateOrInstall.__apm_existing_local_package, "should provably be present").version, 
+                toUpdateOrInstall.version)
+            )
+        else
+            print(("Installing %s:%s"):format(toUpdateOrInstall.name, toUpdateOrInstall.version))
+        end
         local srcFilename = localFilenamesToInstall[toUpdateOrInstall]
         local f = fs:open(srcFilename, "rb")
         local pkg_nameStr = readIntegerLengthStringFromFileHandle(f, 2)
