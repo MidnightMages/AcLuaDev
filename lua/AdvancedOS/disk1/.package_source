@@ -15,13 +15,13 @@ Description: An easy to use text editor.
 /bin/screenfetch.lua
 /bin/uefiMinify.lua
 
-# apm: 1.0.0
+# apm: 1.0.5
 Description: Advanced OS package manager, allows installing and updating packages containing programs or parts of the OS.
 Requirements: coreutils(1.0.0,)
 /bin/apm.lua
 UpdateIfUnchanged;/etc/apm/sources/main
 
-# advancedos: 1.0.0
+# advancedos: 1.0.2
 /boot.lua
 /lib/argparse.lua
 /lib/filesystem.lua
@@ -41,3 +41,5 @@ UpdateIfUnchanged;/root/.bongorc
 # ignored
 /etc/fstab
 /boot.cfg
+/etc/apm/installed.txt
+/etc/apm/sources/testharnessMainDev

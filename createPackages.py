@@ -11,7 +11,13 @@ scriptPath = os.path.dirname(os.path.realpath(__file__))
 assert os.path.isfile(os.path.join(scriptPath, "createPackages.py")), "somehow detecting the acluadev folder failed"  # sanity check
 basePackagePath = os.path.join(scriptPath, relativeSourceRoot).replace("\\","/")
 print("Package source path is at: " + basePackagePath)
-os.makedirs(os.path.join(scriptPath, "packageOut"), exist_ok=True)
+
+# clear output folder
+packageOutPath = os.path.realpath(os.path.join(scriptPath, "packageOut"))
+for root, dirs, files in os.walk(packageOutPath):
+    for f in files:
+        os.unlink(os.path.join(root,f))
+os.makedirs(packageOutPath, exist_ok=True)
 
 print("Building packages...")
 filesToProcess = []
@@ -282,7 +288,8 @@ for (existingPackageNameAndVersion, existingPackage) in packageList.items():
         newPackageVersion = packagesToUpload[existingPackageName]        
         if newPackageVersion.version == existingPackageVersion: # if version is the same, the hash must be too, otherwise we forgot to bump the version
             assert newPackageVersion.getPackageHash() == existingPackage.PackageHash, f"Package hash for package {existingPackageName} differs but version is already in use in the online dev package list. Did you forget to bump the version number?"
-            packagesToUpload[existingPackageName] = None # dont upload it                
+            del packagesToUpload[existingPackageName] # dont upload it       
+            print(f"Skipping package {existingPackageName} as it is already uploaded exactly as produced")                     
         else:
             # TODO grab all the versions in packageList for the current package and make sure the new one is higher probably?
             pass # upload it
@@ -294,4 +301,4 @@ for _,toUpload in packagesToUpload.items():
         f.write(toUpload.serialized())
         f.flush()
 
-print("Done.")
+print(f"\nDone. Produced {len(packagesToUpload)} package(s).")
