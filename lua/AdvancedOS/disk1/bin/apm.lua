@@ -377,8 +377,8 @@ local function install(wantedPackages) -- like apt update + apt install
             for _, instFile in ipairs(installedPkg.installedFiles) do
                 local doRemove = containedFiles[instFile] == nil
                 if doRemove then
-                    print("deleting "..instFile)
-                    fs:delete(instFile)
+                    print("deleting "..instFile.path)
+                    fs:delete(instFile.path)
                 end
             end
         end
@@ -459,7 +459,7 @@ local function update() -- like apt update + apt upgrade
     for _, installedPkg in ipairs(currentlyInstalledPackages) do
         for _, availablePkg in ipairs(allAvailablePackages_getter()) do
             ---@diagnostic disable-next-line: undefined-field
-            if availablePkg.IsLatestVersionInHere == "true" and availablePkg.name == installedPkg then
+            if availablePkg.IsLatestVersionInHere == "true" and availablePkg.name == installedPkg.name then
                 if availablePkg.version ~= installedPkg.version then
                     table.insert(toUpdate, installedPkg.name)
                 end
@@ -468,7 +468,7 @@ local function update() -- like apt update + apt upgrade
         end
     end
     if #toUpdate > 0 then
-        print(("Need to update %s package(s)."):format(#toUpdate))
+        print(("Need to update %s package(s): %s"):format(#toUpdate, table.concat(toUpdate, " ")))
         install(toUpdate)
     else
         print("Already up-to-date.")
