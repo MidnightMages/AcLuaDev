@@ -1,4 +1,4 @@
-# coreutils: 1.0.0
+# coreutils: 1.0.1
 Description: Commonly used binaries.
 /bin/cp.lua
 /bin/ls.lua
@@ -39,7 +39,8 @@ UpdateIfUnchanged;/etc/apm/sources/main
 UpdateIfUnchanged;/root/.bongorc
 
 # ignored
-/etc/fstab
 /boot.cfg
+/etc/fstab
 /etc/apm/installed.txt
 /etc/apm/sources/testharnessMainDev
+/root/.history
